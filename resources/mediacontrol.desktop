@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Service
+ServiceTypes=LXQtPanel/Plugin
+Icon=media-playback-start
+
+Name=Media Control
+Comment=Compact media control for LXQt panel
