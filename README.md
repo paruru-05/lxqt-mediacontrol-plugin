@@ -13,6 +13,9 @@ Compact MPRIS media control plugin for lxqt-panel.
 
 ## Build
 
+> [!IMPORTANT]
+> Tested only on Lubuntu 24.04. Operation on other OSs is unverified.
+
 Dependencies (Ubuntu):
 
 ```bash
