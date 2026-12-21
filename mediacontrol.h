@@ -1,24 +1,54 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
 #ifndef MEDIACONTROL_H
 #define MEDIACONTROL_H
 
 #include <lxqt/ilxqtpanelplugin.h>
 
-#include <QWidget>
-#include <QToolButton>
-#include <QLabel>
-#include <QSlider>
-#include <QHBoxLayout>
-#include <QMenu>
 #include <QAction>
-#include <QTimer>
-#include <QToolTip>
-#include <QEnterEvent>
-#include <QDBusInterface>
-#include <QVariantMap>
+#include <QHash>
+#include <QHBoxLayout>
+#include <QIcon>
+#include <QLabel>
+#include <QMenu>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
+#include <QObject>
+#include <QPixmap>
+#include <QPointer>
+#include <QSlider>
+#include <QStringList>
+#include <QTimer>
+#include <QToolButton>
+#include <QVariantMap>
+#include <QWidget>
 
 #include <QtPlugin>
+
+// Watches PropertiesChanged / Seeked of a single MPRIS player and re-emits
+// them with the service name attached (QDBusConnection::connect() cannot
+// tell us the sender's well-known name on its own).
+class MprisWatcher : public QObject
+{
+    Q_OBJECT
+
+public:
+    explicit MprisWatcher(const QString &service, QObject *parent = nullptr);
+    ~MprisWatcher() override;
+
+    QString service() const { return m_service; }
+
+signals:
+    void propertiesChanged(const QString &service, const QVariantMap &changed, const QStringList &invalidated);
+    void seeked(const QString &service, qint64 positionUs);
+
+private slots:
+    void handlePropertiesChanged(const QString &interface, const QVariantMap &changed, const QStringList &invalidated);
+    void handleSeeked(qlonglong positionUs);
+
+private:
+    QString m_service;
+};
 
 class MediaControl : public QObject, public ILXQtPanelPlugin
 {
@@ -26,13 +56,11 @@ class MediaControl : public QObject, public ILXQtPanelPlugin
 
 public:
     MediaControl(const ILXQtPanelPluginStartupInfo &startupInfo);
-    ~MediaControl() override;
+    ~MediaControl() override = default;
 
     QWidget *widget() override { return &m_container; }
     QString themeId() const override { return QStringLiteral("MediaControl"); }
     Flags flags() const override { return NoFlags; }
-
-    bool eventFilter(QObject *watched, QEvent *event) override;
 
 private slots:
     void doRepeatCycle();
@@ -45,19 +73,47 @@ private slots:
     void showContextMenu();
     void showSeekBar();
     void onSeekReleased();
-    void onAlbumArtReply(QNetworkReply *reply);
+    void onNameOwnerChanged(const QString &name, const QString &oldOwner, const QString &newOwner);
 
 private:
-    QString currentService();
-    QString playbackStatus(const QString &service);
-    QVariantMap metadata(const QString &service);
-    QString loopStatus(const QString &service);
-    bool shuffleState(const QString &service);
-    qint64 positionUs(const QString &service);
+    struct PlayerInfo {
+        QString status;       // Playing / Paused / Stopped
+        QVariantMap metadata;
+        QString loopStatus;   // None / Playlist / Track
+        bool shuffle = false;
+        QString identity;
+    };
+
+    // service discovery
+    void scanBusServices();
+    void addPlayer(const QString &service);
+    void removePlayer(const QString &service);
+
+    // asynchronous D-Bus requests (never block the GUI thread)
+    void requestState(const QString &service);
+    void requestIdentity(const QString &service);
+    void requestPosition();
     void callMethod(const QString &service, const QString &method);
     void callSetProperty(const QString &service, const QString &prop, const QVariant &value);
+    void callSeekSet(const QString &service, const QString &trackId, qint64 positionUs);
+    void scheduleFallbackRefresh();
+
+    // state handling
+    void applyPlayerState(const QString &service, const QVariantMap &props);
+    void onPropertiesChanged(const QString &service, const QVariantMap &changed, const QStringList &invalidated);
+    void onSeekedSignal(const QString &service, qint64 positionUs);
+
+    // UI helpers
     void fetchAlbumArt(const QString &url);
-    QString formatTime(qint64 us);
+    void setAlbumArt(const QPixmap &pixmap);
+    void updateSeekUi();
+    QString displayName(const QString &service) const;
+
+    static QVariantMap demarshalMap(const QVariant &value);
+    static QStringList demarshalStringList(const QVariant &value);
+    static QString variantPath(const QVariant &value);
+    static QString formatTime(qint64 us);
+    static QIcon fadedIcon(const QIcon &icon, qreal opacity);
 
     QWidget m_container;
     QHBoxLayout m_layout;
@@ -68,6 +124,7 @@ private:
     QLabel m_albumArtLabel;
 
     QMenu m_menu;
+    QMenu *m_playerMenu = nullptr;
     QAction *m_playPauseAction = nullptr;
     QAction *m_stopAction = nullptr;
     QAction *m_nextAction = nullptr;
@@ -80,15 +137,22 @@ private:
     QLabel *m_totalLabel = nullptr;
     bool m_seeking = false;
 
-    QTimer m_timer;
+    QTimer m_positionTimer;  // runs only while the seek popup is visible
+    QTimer m_syncTimer;      // low-frequency safety net for quirky players
+
+    QHash<QString, PlayerInfo> m_players;
+    QHash<QString, MprisWatcher *> m_watchers;
     QString m_playerService;
-    QString m_loopStatusValue;
-    bool m_shuffleValue = false;
+    bool m_userPinned = false;
+    bool m_fallbackPending = false;
+
     qint64 m_position = 0;
     qint64 m_length = 0;
     QString m_trackId;
     QString m_artUrl;
+
     QNetworkAccessManager m_nam;
+    QPointer<QNetworkReply> m_artReply;
 };
 
 class MediaControlLibrary : public QObject, public ILXQtPanelPluginLibrary
