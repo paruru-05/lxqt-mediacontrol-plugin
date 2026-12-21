@@ -4,4 +4,6 @@ ServiceTypes=LXQtPanel/Plugin
 Icon=media-playback-start
 
 Name=Media Control
+Name[ja]=メディア操作
 Comment=Compact media control for LXQt panel
+Comment[ja]=LXQt パネル用のコンパクトなメディア操作
