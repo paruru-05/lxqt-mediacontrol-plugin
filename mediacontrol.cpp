@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include "mediacontrol.h"
+#include "playerselection.h"
 
 #include <QCoreApplication>
 #include <QDBusArgument>
@@ -265,15 +266,8 @@ void MediaControl::removePlayer(const QString &service)
     if (m_playerService == service) {
         m_playerService.clear();
         m_userPinned = false;
-        for (auto it = m_players.constBegin(); it != m_players.constEnd(); ++it) {
-            if (it.value().status == QLatin1String("Playing")) {
-                m_playerService = it.key();
-                break;
-            }
-        }
-        if (m_playerService.isEmpty() && !m_players.isEmpty())
-            m_playerService = m_players.constBegin().key();
     }
+    selectAutoPlayer();
     updateState();
 }
 
@@ -388,15 +382,7 @@ void MediaControl::applyPlayerState(const QString &service, const QVariantMap &p
     if (props.contains(QStringLiteral("Shuffle")))
         info.shuffle = props.value(QStringLiteral("Shuffle")).toBool();
 
-    // Focus a playing player when nothing is playing on the current one
-    if (!m_userPinned && info.status == QLatin1String("Playing")) {
-        const PlayerInfo current = m_players.value(m_playerService);
-        if (m_playerService.isEmpty()
-            || (service != m_playerService && current.status != QLatin1String("Playing")))
-            m_playerService = service;
-    } else if (m_playerService.isEmpty()) {
-        m_playerService = service;
-    }
+    selectAutoPlayer();
 
     updateState();
 }
@@ -409,12 +395,6 @@ void MediaControl::onPropertiesChanged(const QString &service, const QVariantMap
     PlayerInfo &info = m_players[service];
     if (changed.contains(QStringLiteral("PlaybackStatus"))) {
         info.status = changed.value(QStringLiteral("PlaybackStatus")).toString();
-        // A player that just started playing takes focus (unless the user pinned one)
-        if (!m_userPinned && info.status == QLatin1String("Playing") && service != m_playerService) {
-            const PlayerInfo current = m_players.value(m_playerService);
-            if (m_playerService.isEmpty() || current.status != QLatin1String("Playing"))
-                m_playerService = service;
-        }
     }
     if (changed.contains(QStringLiteral("Metadata")))
         info.metadata = demarshalMap(changed.value(QStringLiteral("Metadata")));
@@ -426,7 +406,26 @@ void MediaControl::onPropertiesChanged(const QString &service, const QVariantMap
     if (!invalidated.isEmpty())
         requestState(service);
 
+    selectAutoPlayer();
     updateState();
+}
+
+void MediaControl::selectAutoPlayer()
+{
+    if (m_userPinned)
+        return;
+
+    const QString previousService = m_playerService;
+    QHash<QString, QString> statuses;
+    for (auto it = m_players.constBegin(); it != m_players.constEnd(); ++it)
+        statuses.insert(it.key(), it.value().status);
+    m_playerService = MediaControlInternal::chooseAutoPlayer(statuses, m_playerService);
+
+    if (m_playerService != previousService) {
+        m_position = 0;
+        if (m_seekPopup->isVisible())
+            requestPosition();
+    }
 }
 
 void MediaControl::onSeekedSignal(const QString &service, qint64 positionUs)
@@ -696,6 +695,7 @@ void MediaControl::showContextMenu()
     autoAction->setChecked(!m_userPinned);
     connect(autoAction, &QAction::triggered, this, [this]() {
         m_userPinned = false;
+        selectAutoPlayer();
         updateState();
     });
     m_playerMenu->addSeparator();

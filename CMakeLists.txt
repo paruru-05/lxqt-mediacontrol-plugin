@@ -1,6 +1,8 @@
 cmake_minimum_required(VERSION 3.18)
 project(mediacontrol VERSION 0.2.0 LANGUAGES CXX)
 
+include(CTest)
+
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
@@ -14,6 +16,7 @@ find_package(lxqt 2.3 REQUIRED)
 add_library(mediacontrol MODULE
     mediacontrol.h
     mediacontrol.cpp
+    playerselection.h
 )
 
 target_include_directories(mediacontrol PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -30,6 +33,16 @@ if (Qt6LinguistTools_FOUND)
     )
 else()
     message(STATUS "Qt6 LinguistTools not found - building without translations")
+endif()
+
+if (BUILD_TESTING)
+    find_package(Qt6 QUIET COMPONENTS Test)
+    if (TARGET Qt6::Test)
+        add_executable(test_playerselection tests/test_playerselection.cpp)
+        target_include_directories(test_playerselection PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(test_playerselection PRIVATE Qt6::Test)
+        add_test(NAME playerselection COMMAND test_playerselection)
+    endif()
 endif()
 
 install(TARGETS mediacontrol DESTINATION ${CMAKE_INSTALL_LIBDIR}/lxqt-panel)

@@ -102,9 +102,11 @@ private:
     void applyPlayerState(const QString &service, const QVariantMap &props);
     void onPropertiesChanged(const QString &service, const QVariantMap &changed, const QStringList &invalidated);
     void onSeekedSignal(const QString &service, qint64 positionUs);
+    void selectAutoPlayer();
 
     // UI helpers
     void fetchAlbumArt(const QString &url);
+    void onAlbumArtReply(QNetworkReply *reply);
     void setAlbumArt(const QPixmap &pixmap);
     void updateSeekUi();
     QString displayName(const QString &service) const;
